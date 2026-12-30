@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import zipfile
 
+from fetch_release_assets import SOURCE_REPOSITORY, TAG_PATTERN
 from validate_release_assets import (
     ValidationError,
     YEARS,
@@ -33,6 +34,31 @@ TEST_FEED_REQUIRED_LINES = {
     "END:VEVENT",
     "END:VCALENDAR",
 }
+
+
+RELEASES_URL = f"https://github.com/{SOURCE_REPOSITORY}/releases"
+
+
+def checked_release_url(metadata: dict, accepted_tag: str) -> str:
+    url = f"{RELEASES_URL}/tag/{accepted_tag}"
+    if (
+        not TAG_PATTERN.fullmatch(accepted_tag)
+        or metadata.get("source_repository") != SOURCE_REPOSITORY
+        or metadata.get("accepted_tag") != accepted_tag
+        or metadata.get("release_url") != url
+    ):
+        raise ValidationError("Release link does not match the requested tag")
+    return url
+
+
+def render_release_link(source: Path, destination: Path, url: str) -> None:
+    # The templates link to the release list when previewed without a build.
+    data = source.read_bytes()
+    anchor = f'<a href="{RELEASES_URL}">'.encode("ascii")
+    if data.count(anchor) != 1 or data.count(RELEASES_URL.encode("ascii")) != 1:
+        raise ValidationError(f"Expected one release link in {source}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(data.replace(anchor, f'<a href="{url}">'.encode("ascii")))
 
 
 def prepare_output(path: Path) -> None:
@@ -93,21 +119,22 @@ def build(repository: Path, assets: Path, output: Path, accepted_tag: str) -> di
     validation = load_json(assets / "validation.json")
     if validation.get("status") != "passed":
         raise ValidationError("Release assets have not passed validation")
-    if metadata.get("accepted_tag") != accepted_tag:
-        raise ValidationError("Build tag does not match release metadata")
+    release_url = checked_release_url(metadata, accepted_tag)
+    if (
+        validation.get("accepted_tag") != accepted_tag
+        or validation.get("source_commit") != metadata.get("source_commit")
+    ):
+        raise ValidationError("Validation report does not match this release")
 
     prepare_output(output)
+    for relative in ("index.html", "calendar/index.html"):
+        render_release_link(repository / relative, output / relative, release_url)
     for relative in (
-        "index.html",
         "404.html",
         "LICENSE.txt",
         "images/eucharistic-header.png",
     ):
         copy_bytes(repository / relative, output / relative)
-    copy_bytes(
-        repository / "calendar" / "index.html",
-        output / "calendar" / "index.html",
-    )
     test_feed = output / "test" / "subscription-test.ics"
     test_feed.parent.mkdir(parents=True, exist_ok=True)
     test_feed.write_bytes(

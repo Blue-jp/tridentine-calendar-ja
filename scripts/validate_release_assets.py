@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from datetime import date
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -30,7 +31,13 @@ EXPECTED_EVENTS = {
 }
 INTEGRATED_EVENT_COUNT = 4938
 ST_BARBARA_SUMMARY = "› 聖バルバラ"
-ST_BARBARA_REQUIRED = ("記念", "典礼色は赤です。")
+ST_BARBARA_NORMAL = "記念\n典礼色は赤です。"
+ST_BARBARA_SUNDAY = "今年は主日に当たるため、聖バルバラの記念はありません。"
+# Only the previously deployed release uses the normal wording on Sundays.
+LEGACY_RELEASE = (
+    "ja-localization-accepted-20260814",
+    "c0dedd86257df2ff1a95097bcf3824b2b95fce66",
+)
 ST_BARBARA_OLD = (
     "一般ローマ暦では記念です。",
     "聖バルバラの固有ミサの典礼色は赤です。",
@@ -243,7 +250,9 @@ def identity_map(events: list[dict[str, list[str]]]) -> dict[str, tuple[str, str
     }
 
 
-def validate_st_barbara(events: list[dict[str, list[str]]], year: int) -> None:
+def validate_st_barbara(
+    events: list[dict[str, list[str]]], year: int, metadata: dict
+) -> None:
     matches = [
         event
         for event in events
@@ -252,8 +261,15 @@ def validate_st_barbara(events: list[dict[str, list[str]]], year: int) -> None:
     ]
     if len(matches) != 1:
         raise ValidationError(f"St. Barbara event count is not one for {year}")
+    if len(matches[0].get("DESCRIPTION", [])) != 1:
+        raise ValidationError(f"Expected one St. Barbara description for {year}")
     description = unescape_ics(first(matches[0], "DESCRIPTION"))
-    if any(required not in description for required in ST_BARBARA_REQUIRED):
+    release = (metadata["accepted_tag"], metadata["source_commit"])
+    if (release[0] == LEGACY_RELEASE[0]) != (release[1] == LEGACY_RELEASE[1]):
+        raise ValidationError("Legacy release tag and commit do not match")
+    omitted = date(year, 12, 4).weekday() == 6 and release != LEGACY_RELEASE
+    expected = ST_BARBARA_SUNDAY if omitted else ST_BARBARA_NORMAL
+    if description.partition("\n\n")[0] != expected:
         raise ValidationError(f"St. Barbara description mismatch for {year}")
     if any(old in description for old in ST_BARBARA_OLD):
         raise ValidationError(f"Old St. Barbara wording remains for {year}")
@@ -310,6 +326,8 @@ def validate(assets_dir: Path, accepted_tag: str) -> dict:
         data = (assets_dir / names[form]).read_bytes()
         audit = audit_ics(data)
         require_clean_ics(audit, INTEGRATED_EVENT_COUNT)
+        for year in YEARS:
+            validate_st_barbara(audit["events"], year, metadata)
         integrated[form] = audit
     if identity_map(integrated["html"]["events"]) != identity_map(
         integrated["plain"]["events"]
@@ -341,7 +359,7 @@ def validate(assets_dir: Path, accepted_tag: str) -> dict:
                 raise ValidationError(f"Year-separated ICS exceeds 1 MB: {entry}")
             audit = audit_ics(data, year)
             require_clean_ics(audit, EXPECTED_EVENTS[year])
-            validate_st_barbara(audit["events"], year)
+            validate_st_barbara(audit["events"], year, metadata)
             if year in (2031, 2032):
                 validate_uuid5(audit["events"], year)
             per_form[form] = audit
