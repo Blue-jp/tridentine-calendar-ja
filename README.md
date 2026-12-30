@@ -4,7 +4,7 @@ This repository publishes the **1960年ローマ典礼暦・日本語版** for c
 
 - Public site: <https://blue-jp.github.io/tridentine-calendar-ja/>
 - Add the public Google Calendar: [Google Calendarに追加](https://calendar.google.com/calendar/u/2?cid=ZTg0NmRjNjIwODBmYzI4MGVkZGI5NjVlNjdkN2E4MDExMzlmMWNmMDYyMGMyYmZmMjEzZTk0NjhiNTk5NzI3M0Bncm91cC5jYWxlbmRhci5nb29nbGUuY29t)
-- Accepted source tag: `ja-localization-accepted-20260814`
+- [Deployed release and source commit](https://blue-jp.github.io/tridentine-calendar-ja/calendar/provenance.json)
 - Calendar years: 2024–2034
 
 Only published releases that have completed the Blue-jp acceptance process are deployed. Development branches are never deployed directly.

@@ -11,12 +11,14 @@ import re
 import zipfile
 
 from build_pages_artifact import (
+    RELEASES_URL,
     TEST_FEED_DESCRIPTION,
     TEST_FEED_DTSTAMP,
     TEST_FEED_REQUIRED_LINES,
     TEST_FEED_SUMMARY,
     TEST_FEED_UID,
     canonicalize_test_feed,
+    checked_release_url,
 )
 from validate_release_assets import (
     EXPECTED_EVENTS,
@@ -218,6 +220,7 @@ def validate(
         raise ValidationError("Pages artifact contains a symlink")
 
     metadata = load_json(assets / "release_metadata.json")
+    accepted_release_link = checked_release_url(metadata, accepted_tag)
     names = release_asset_names(accepted_tag)
     google = (site / "calendar" / "google.ics").read_bytes()
     plain = (site / "calendar" / "plain.ics").read_bytes()
@@ -230,6 +233,8 @@ def validate(
     for form, data in (("html", google), ("plain", plain)):
         audit = audit_ics(data)
         require_clean_ics(audit, INTEGRATED_EVENT_COUNT)
+        for year in YEARS:
+            validate_st_barbara(audit["events"], year, metadata)
         integrated[form] = audit
     if identity_map(integrated["html"]["events"]) != identity_map(
         integrated["plain"]["events"]
@@ -257,7 +262,7 @@ def validate(
                     )
                 audit = audit_ics(deployed, year)
                 require_clean_ics(audit, EXPECTED_EVENTS[year])
-                validate_st_barbara(audit["events"], year)
+                validate_st_barbara(audit["events"], year, metadata)
                 if year in (2031, 2032):
                     validate_uuid5(audit["events"], year)
                 per_form[form] = audit
@@ -331,10 +336,6 @@ def validate(
         "https://blue-jp.github.io/tridentine-calendar-ja/"
         "calendar/google.ics"
     )
-    accepted_release_link = (
-        "https://github.com/Blue-jp/tridentine_calendar/releases/tag/"
-        "ja-localization-accepted-20260814"
-    )
     required_root = (
         "1960年ローマ典礼暦・日本語版",
         "1960 Roman Liturgical Calendar – Japanese Edition",
@@ -369,7 +370,6 @@ def validate(
         "詳細・ダウンロード",
         "年別カレンダー（ICS）と詳しい利用方法",
         "手動ダウンロードとリリース情報（GitHub）",
-        accepted_release_link,
         "Joe Antognini氏による",
         "日本語ローカライズにおける変更",
         'class="license-line"',
@@ -425,6 +425,11 @@ def validate(
     if any(value not in calendar_html for value in required_calendar):
         raise ValidationError("Calendar page is missing required publication text")
     for label, text in (("root", root_html), ("calendar", calendar_html)):
+        if (
+            text.count(f'<a href="{accepted_release_link}">') != 1
+            or text.count(RELEASES_URL) != 1
+        ):
+            raise ValidationError(f"{label} page release link mismatch")
         if (
             re.search(r"min-height:\s*(?:4[4-9]|[5-9][0-9])px", text)
             is None
@@ -520,9 +525,8 @@ def validate(
         < calendar_footer_end_index
     ):
         raise ValidationError("Calendar page publication note position mismatch")
-    accepted_tag = "ja-localization-accepted-20260814"
     known_limitation = "福者シモン遠甫等殉教者"
-    if accepted_tag in root_visible or accepted_tag in calendar_visible:
+    if re.search(r"ja-localization-accepted-[0-9]{8}", root_visible + calendar_visible):
         raise ValidationError("Accepted tag is still displayed on a public page")
     if known_limitation in root_visible:
         raise ValidationError("Root page still displays the known limitation")
